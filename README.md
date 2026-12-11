@@ -5,6 +5,16 @@ movement speed while waiting for a match on Faceit or another matchmaking site.
 Stay on the matchmaking page instead of switching to a separate aim trainer.
 This trains cursor movement, not FPS mouse-look, and is not a reaction-time test.
 
+## Screenshots
+
+**Warm up with live stats**
+
+![Active warm-up with blue targets, hit and miss counts, elapsed time, speed, accuracy, and Restart](screenshots/warm-me-up-02.png)
+
+| Ready to start | Customize your warm-up |
+| :---: | :---: |
+| ![Start screen with three blue targets and a prompt to begin warming up](screenshots/warm-me-up-01.png) | ![Settings for target count, color, background opacity, sound volume, and resetting to defaults](screenshots/warm-me-up-03.png) |
+
 ## Agreed behavior
 
 ### Training
