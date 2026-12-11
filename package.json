@@ -1,0 +1,23 @@
+{
+  "name": "warm-me-up",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "package": "node scripts/build.mjs --package",
+    "test": "node --test tests/model.test.js tests/background.test.js tests/sound.test.js",
+    "test:browser": "npm run build && playwright test",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@playwright/test": "^1.57.0",
+    "esbuild": "^0.28.1",
+    "eslint": "^9.39.0",
+    "globals": "^16.5.0"
+  }
+}

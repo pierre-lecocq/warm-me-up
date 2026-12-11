@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Warm Me Up",
+  "version": "0.1.0",
+  "description": "Warm up cursor speed while waiting for your next match.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "action": { "default_title": "Toggle Warm Me Up" },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": { "default": "Alt+Shift+W" }
+    }
+  },
+  "background": { "scripts": ["background.js"] },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "warm-me-up@example.org",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  }
+}
