@@ -249,6 +249,55 @@ test("hits replace only the chosen target, misses affect accuracy, and the page 
   await page.close();
 });
 
+test("settings freeze session statistics until the next shooting-area click", async () => {
+  const page = await activePage();
+  await open(page);
+  const pausePrompt = page.getByText("Paused. Click on the shooting area to resume", { exact: true });
+  await expect(pausePrompt).toBeHidden();
+  await page.getByRole("button", { name: "Target 1", exact: true }).click();
+  await page.getByRole("button", { name: "Target 1", exact: true }).click();
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  const time = page.locator('[data-stat="time"]');
+  await expect.poll(async () => Number.parseFloat(await time.textContent())).toBeGreaterThanOrEqual(0.3);
+  await settings.click();
+  await expect(pausePrompt).toBeVisible();
+  await expect(page.getByLabel("Session statistics")).toBeHidden();
+  const frozen = await page.getByLabel("Session statistics").textContent();
+  const elapsed = Number.parseFloat(await time.textContent());
+  await page.waitForTimeout(400);
+  await expect(page.getByLabel("Session statistics")).toHaveText(frozen);
+  await page.getByRole("button", { name: "Back to training" }).click();
+  await expect(pausePrompt).toBeVisible();
+  await page.locator(".header").click({ position: { x: 40, y: 20 } });
+  await page.waitForTimeout(400);
+  await expect(page.getByLabel("Session statistics")).toHaveText(frozen);
+  await settings.click();
+  await page.waitForTimeout(400);
+  await settings.click();
+  await page.waitForTimeout(400);
+  await expect(page.getByLabel("Session statistics")).toHaveText(frozen);
+
+  await page.locator(".play").click({ position: { x: 2, y: 2 } });
+  await expect(pausePrompt).toBeHidden();
+  await expect(page.getByLabel("Session statistics")).toBeVisible();
+  await expect(page.locator('[data-stat="hits"]')).toHaveText("2");
+  await expect(page.locator('[data-stat="misses"]')).toHaveText("1");
+  expect(Number.parseFloat(await time.textContent())).toBeCloseTo(elapsed, 0);
+  await expect.poll(async () => Number.parseFloat(await time.textContent())).toBeGreaterThan(elapsed + 0.2);
+  await settings.click();
+  await expect(pausePrompt).toBeVisible();
+  const pausedAgain = Number.parseFloat(await time.textContent());
+  await page.getByRole("button", { name: "Back to training" }).click();
+  await page.waitForTimeout(400);
+  await page.getByRole("button", { name: "Target 1", exact: true }).click();
+  await expect(pausePrompt).toBeHidden();
+  await expect(page.locator('[data-stat="hits"]')).toHaveText("3");
+  await expect(page.locator('[data-stat="misses"]')).toHaveText("1");
+  expect(Number.parseFloat(await time.textContent())).toBeCloseTo(pausedAgain, 0);
+  await expect.poll(async () => Number.parseFloat(await time.textContent())).toBeGreaterThan(pausedAgain + 0.2);
+  await page.close();
+});
+
 test("settings persist across tabs, reset scores, and do not count as shots", async () => {
   const page = await activePage();
   await open(page);
@@ -343,9 +392,107 @@ test("Restart relaunches the session while preserving preferences and geometry",
   await page.close();
 });
 
+for (const count of [1, 3, 7, 10]) {
+  test(`opening and restarting use the saved sphere count of ${count}`, async () => {
+    await worker.evaluate((value) => chrome.storage.local.set({ count: value }), count);
+    const page = await activePage();
+    await open(page);
+    await assertTargetsFit(page, count);
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await expect(page.getByRole("slider", { name: "Spheres", exact: true })).toHaveValue(String(count));
+    await expect(page.locator("[data-count-label]")).toHaveText(String(count));
+    await page.getByRole("button", { name: "Back to training" }).click();
+    await page.getByRole("button", { name: "Target 1", exact: true }).click();
+    await assertTargetsFit(page, count);
+    await page.getByRole("button", { name: "Restart", exact: true }).click();
+    await expect(page.locator('[data-stat="hits"]')).toHaveText("0");
+    await assertTargetsFit(page, count);
+    await page.close();
+  });
+}
+
+test("sphere count slider selects one to ten, resets scores, and persists across tabs", async () => {
+  const page = await activePage();
+  await open(page);
+  await page.getByRole("button", { name: "Target 1", exact: true }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const slider = page.getByRole("slider", { name: "Spheres", exact: true });
+  await expect(slider).toHaveValue("3");
+  await expect(slider).toHaveAttribute("min", "1");
+  await expect(slider).toHaveAttribute("max", "10");
+  await expect(slider).toHaveAttribute("step", "1");
+  await slider.focus();
+  await page.keyboard.press("Home");
+  await expect(slider).toHaveValue("1");
+  await expect(page.locator("[data-count-label]")).toHaveText("1");
+  await expect(page.locator('[data-stat="hits"]')).toHaveText("0");
+  await page.getByRole("button", { name: "Back to training" }).click();
+  await assertTargetsFit(page, 1);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await slider.focus();
+  for (let count = 2; count <= 10; count++) {
+    await page.keyboard.press("ArrowRight");
+    await expect(slider).toHaveValue(String(count));
+    await expect(page.locator("[data-count-label]")).toHaveText(String(count));
+  }
+  await page.getByRole("slider", { name: "Target size variation", exact: true }).fill("50");
+  await page.getByRole("button", { name: "Back to training" }).click();
+  await assertTargetsFit(page, 10);
+  await page.getByRole("button", { name: "Target 10", exact: true }).click();
+  await assertTargetsFit(page, 10);
+  await page.getByRole("button", { name: "Close trainer" }).click();
+  await expect.poll(() => worker.evaluate(() => chrome.storage.local.get("count"))).toEqual({ count: 10 });
+  const second = await activePage();
+  await open(second);
+  await assertTargetsFit(second, 10);
+  await second.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(second.getByRole("slider", { name: "Spheres", exact: true })).toHaveValue("10");
+  await expect(second.locator("[data-count-label]")).toHaveText("10");
+  await second.close();
+  await page.close();
+});
+
+test("target size variation has ten-percent steps, updates targets, and persists across tabs", async () => {
+  const page = await activePage();
+  await open(page);
+  await page.getByRole("button", { name: "Target 1", exact: true }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const slider = page.getByRole("slider", { name: "Target size variation", exact: true });
+  await expect(slider).toHaveValue("10");
+  await expect(slider).toHaveAttribute("min", "10");
+  await expect(slider).toHaveAttribute("max", "50");
+  await expect(slider).toHaveAttribute("step", "10");
+  await slider.focus();
+  for (const value of [20, 30, 40, 50]) {
+    await page.keyboard.press("ArrowRight");
+    await expect(slider).toHaveValue(String(value));
+    await expect(page.locator("[data-size-variation-label]")).toHaveText(`${value}%`);
+  }
+  await expect(slider).toHaveAttribute("aria-valuetext", "50%");
+  await expect(page.locator('[data-stat="hits"]')).toHaveText("0");
+  await page.getByRole("button", { name: "Back to training" }).click();
+  for (let shot = 0; shot < 8; shot++) {
+    await assertTargetsFit(page);
+    const diameters = await page.locator(".sphere").evaluateAll((nodes) =>
+      nodes.map((node) => Number.parseFloat(node.style.width)));
+    expect(diameters.every((diameter) => diameter >= 20 && diameter <= 60)).toBe(true);
+    await page.getByRole("button", { name: "Target 1", exact: true }).click();
+  }
+  await page.getByRole("button", { name: "Close trainer" }).click();
+  await expect.poll(() => worker.evaluate(() => chrome.storage.local.get("sizeVariation")))
+    .toEqual({ sizeVariation: 50 });
+  const second = await activePage();
+  await open(second);
+  await second.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(second.getByRole("slider", { name: "Target size variation", exact: true })).toHaveValue("50");
+  await expect(second.locator("[data-size-variation-label]")).toHaveText("50%");
+  await second.close();
+  await page.close();
+});
+
 test("Reset to defaults clears saved preferences and geometry without re-saving geometry on close", async () => {
   await worker.evaluate(() => chrome.storage.local.set({
-    count: 5, color: "#ff3300", opacity: 0.4, volume: 0,
+    count: 5, color: "#ff3300", opacity: 0.4, volume: 0, sizeVariation: 50,
     rect: { x: 100, y: 80, width: 480, height: 350 },
   }));
   const page = await activePage();
@@ -360,6 +507,8 @@ test("Reset to defaults clears saved preferences and geometry without re-saving 
   await expect(page.getByLabel("Sphere color", { exact: true })).toHaveValue("#2684ff");
   await expect(page.getByLabel("Background opacity")).toHaveValue("88");
   await expect(page.getByLabel("Sound volume", { exact: true })).toHaveValue("100");
+  await expect(page.getByRole("slider", { name: "Target size variation", exact: true })).toHaveValue("10");
+  await expect(page.locator("[data-size-variation-label]")).toHaveText("10%");
   await expect(page.getByLabel("Spheres", { exact: true })).toBeVisible();
   await expect(page.getByText("Click on a target to start waming up!", { exact: true })).toBeVisible();
   await expect(page.locator('[data-stat="hits"]')).toHaveText("0");

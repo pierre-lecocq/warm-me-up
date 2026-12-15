@@ -66,7 +66,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   container-type: inline-size;
 }
 .session-bar > .control { flex-shrink: 0; }
-.start-prompt {
+.start-prompt, .pause-prompt {
   display: grid;
   place-items: center;
   text-align: center;
@@ -110,9 +110,11 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   cursor: default;
 }
 .settings label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.settings input[type="number"] { width: 64px; }
 .settings input[type="range"] { width: 110px; }
-.settings [data-volume-label] { min-width: 40px; text-align: right; }
+.settings [data-volume-label], .settings [data-size-variation-label], .settings [data-count-label] {
+  min-width: 40px;
+  text-align: right;
+}
 .settings p { margin: 0; font-size: 12px; }
 .resize {
   position: absolute;

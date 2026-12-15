@@ -20,13 +20,14 @@ This trains cursor movement, not FPS mouse-look, and is not a reaction-time test
 ### Training
 
 - An endless session runs until the overlay is closed.
-- Three spheres appear by default; the player can choose between one and five.
+- Three spheres appear by default; a saved slider selects one to ten in steps of one.
 - Clicking a sphere immediately replaces it at a random valid position. Unclicked
   spheres remain, and the player chooses which target to hit.
-- Initial sphere diameters vary slightly between 32 and 40 CSS pixels. Size is an
-  initial implementation choice to tune after trying the extension.
-- Spheres cannot overlap or touch the play-area edges. Resizing enforces enough
-  room for five spheres. If the browser viewport itself is too small, an explicit
+- Target diameters vary randomly around 40 CSS pixels. A saved **Target size
+  variation** slider offers 10%–50% in 10% steps: the default 10% gives 36–44px
+  targets, while 50% gives 20–60px targets.
+- Spheres cannot overlap or touch the play-area edges. If the selected spheres
+  cannot fit or the browser viewport itself is too small, an explicit
   message asks the player to enlarge it rather than creating invalid targets.
 - Show successful hits, misses, elapsed time, targets per second, and accuracy.
   The first successful hit starts the clock. Targets per second counts successful
@@ -54,10 +55,10 @@ This trains cursor movement, not FPS mouse-look, and is not a reaction-time test
 - Initially occupy half the viewport width and height: one quarter of its area.
 - Drag using the header, and resize using the lower-right handle. The minimum
   is one quarter of viewport width and height, increased as needed to fit the
-  controls and five targets. Positions are clamped to the viewport.
+  controls and targets. Positions are clamped to the viewport.
 - Use a dark background with adjustable opacity, opaque white text, and opaque
   blue spheres by default. Sphere color is configurable.
-- A settings button opens an inline panel for sphere count, sphere color,
+- A settings button opens an inline panel for sphere count, target size variation, sphere color,
   background opacity, and sound volume. Dragging is restricted to the header.
 - **Reset to defaults** in settings restores all default preferences and the
   initial box size and position, clears saved geometry, and resets the score.
@@ -68,7 +69,7 @@ This trains cursor movement, not FPS mouse-look, and is not a reaction-time test
 - The overlay belongs to the tab where it was opened. Switching tabs does not
   move it. Reloading or navigating to another document closes it; same-document
   navigation in a single-page application leaves it open.
-- Reopening always starts a fresh score. Sphere count, color, background opacity,
+- Reopening always starts a fresh score. Sphere count, target size variation, color, background opacity,
   sound volume, position, and dimensions are shared across sites and saved across
   browser restarts within that browser profile. Scores are not saved.
 

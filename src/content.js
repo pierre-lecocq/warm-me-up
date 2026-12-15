@@ -2,7 +2,7 @@ import styles from "./overlay.css";
 import { SOUND_REQUEST } from "./sound.js";
 import {
   DEFAULTS, sanitizeSettings, fitRect, minimumSize, createTarget,
-  createScore, recordShot, scoreMetrics,
+  createScore, pauseScore, recordShot, scoreMetrics,
 } from "./model.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
@@ -23,6 +23,7 @@ class Trainer {
         <div class="session-bar">
           <div class="session-info">
             <div class="start-prompt">Click on a target to start waming up!</div>
+            <div class="pause-prompt" role="status" hidden>Paused. Click on the shooting area to resume</div>
             <div class="stats" aria-label="Session statistics" hidden>
               <span>Hits <b data-stat="hits">0</b></span>
               <span>Misses <b data-stat="misses">0</b></span>
@@ -36,7 +37,8 @@ class Trainer {
         <div class="play" aria-label="Target play area">
           <div class="notice" role="status" hidden></div>
           <div class="settings" hidden>
-            <label>Spheres <input name="count" type="number" min="1" max="5" step="1"></label>
+            <label>Spheres <input name="count" type="range" min="1" max="10" step="1" aria-label="Spheres"><output data-count-label>3</output></label>
+            <label>Target size variation <input name="sizeVariation" type="range" min="10" max="50" step="10" aria-label="Target size variation"><output data-size-variation-label>10%</output></label>
             <label>Sphere color <input name="color" type="color"></label>
             <label>Background opacity <input name="opacity" type="range" min="20" max="100" step="1"></label>
             <label>Sound volume <input name="volume" type="range" min="0" max="100" step="1" aria-label="Sound volume"><output data-volume-label>100%</output></label>
@@ -54,6 +56,7 @@ class Trainer {
     this.notice = this.shadow.querySelector(".notice");
     this.error = this.shadow.querySelector(".error");
     this.startPrompt = this.shadow.querySelector(".start-prompt");
+    this.pausePrompt = this.shadow.querySelector(".pause-prompt");
     this.statistics = this.shadow.querySelector(".stats");
     this.stats = Object.fromEntries([...this.shadow.querySelectorAll("[data-stat]")]
       .map((node) => [node.dataset.stat, node]));
@@ -128,7 +131,7 @@ class Trainer {
     await this.saveQueue;
     let storageError;
     try {
-      const stored = await api.storage.local.get(["count", "color", "opacity", "volume", "rect"]);
+      const stored = await api.storage.local.get([...Object.keys(DEFAULTS), "rect"]);
       this.settings = sanitizeSettings(stored);
     } catch (error) {
       console.error("Warm Me Up could not read preferences:", error);
@@ -178,6 +181,10 @@ class Trainer {
       if (action === "defaults") this.resetDefaults();
       if (action === "settings" || action === "done") {
         this.preferences.hidden = action === "done" || !this.preferences.hidden;
+        if (!this.preferences.hidden) {
+          this.score = pauseScore(this.score, performance.now());
+          this.renderScore();
+        }
         this.shadow.querySelector('[data-action="settings"]')
           .setAttribute("aria-expanded", String(!this.preferences.hidden));
       }
@@ -193,6 +200,7 @@ class Trainer {
           const target = createTarget(
             this.targets.filter((_, position) => position !== index),
             this.play.clientWidth, this.play.clientHeight,
+            this.settings.sizeVariation,
           );
           this.targets[index] = { ...target, button };
           this.positionTarget(this.targets[index]);
@@ -207,6 +215,7 @@ class Trainer {
       if (input.name === "count") {
         if (!input.validity.valid || input.value === "") return;
         this.settings.count = Number(input.value);
+        this.renderCount();
       } else if (input.name === "color") {
         this.settings.color = input.value;
       } else if (input.name === "opacity") {
@@ -214,6 +223,9 @@ class Trainer {
       } else if (input.name === "volume") {
         this.settings.volume = Number(input.value) / 100;
         this.renderVolume();
+      } else if (input.name === "sizeVariation") {
+        this.settings.sizeVariation = Number(input.value);
+        this.renderSizeVariation();
       } else return;
       this.renderColors();
       this.reset();
@@ -291,11 +303,25 @@ class Trainer {
   }
 
   renderSettings() {
-    this.shadow.querySelector('[name="count"]').value = this.settings.count;
+    this.renderCount();
     this.shadow.querySelector('[name="color"]').value = this.settings.color;
     this.shadow.querySelector('[name="opacity"]').value = this.settings.opacity * 100;
     this.renderVolume();
+    this.renderSizeVariation();
     this.renderColors();
+  }
+
+  renderCount() {
+    this.shadow.querySelector('[name="count"]').value = this.settings.count;
+    this.shadow.querySelector("[data-count-label]").textContent = this.settings.count;
+  }
+
+  renderSizeVariation() {
+    const label = `${this.settings.sizeVariation}%`;
+    const input = this.shadow.querySelector('[name="sizeVariation"]');
+    input.value = this.settings.sizeVariation;
+    input.setAttribute("aria-valuetext", label);
+    this.shadow.querySelector("[data-size-variation-label]").textContent = label;
   }
 
   renderVolume() {
@@ -320,7 +346,9 @@ class Trainer {
     }
     try {
       for (let index = 0; index < this.settings.count; index++) {
-        const target = createTarget(this.targets, this.play.clientWidth, this.play.clientHeight);
+        const target = createTarget(
+          this.targets, this.play.clientWidth, this.play.clientHeight, this.settings.sizeVariation,
+        );
         const button = document.createElement("button");
         button.type = "button";
         button.className = "sphere";
@@ -352,8 +380,10 @@ class Trainer {
 
   renderScore() {
     const started = this.score.startedAt !== null;
+    const paused = this.score.pausedAt !== null;
     this.startPrompt.hidden = started;
-    this.statistics.hidden = !started;
+    this.pausePrompt.hidden = !paused;
+    this.statistics.hidden = !started || paused;
     const metrics = scoreMetrics(this.score, performance.now());
     this.stats.hits.textContent = this.score.hits;
     this.stats.misses.textContent = this.score.misses;

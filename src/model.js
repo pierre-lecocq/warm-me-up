@@ -1,5 +1,5 @@
-export const DEFAULTS = Object.freeze({ count: 3, color: "#2684ff", opacity: 0.88, volume: 1 });
-export const MAX_DIAMETER = 40;
+export const DEFAULTS = Object.freeze({ count: 3, color: "#2684ff", opacity: 0.88, volume: 1, sizeVariation: 10 });
+export const TARGET_DIAMETER = 40;
 export const GAP = 12;
 
 export function clamp(value, min, max) {
@@ -13,11 +13,13 @@ export function sanitizeVolume(value) {
 export function sanitizeSettings(value) {
   const input = value && typeof value === "object" ? value : {};
   const settings = {
-    count: Number.isInteger(input.count) ? clamp(input.count, 1, 5) : DEFAULTS.count,
+    count: Number.isInteger(input.count) ? clamp(input.count, 1, 10) : DEFAULTS.count,
     color: typeof input.color === "string" && /^#[0-9a-f]{6}$/i.test(input.color)
       ? input.color : DEFAULTS.color,
     opacity: Number.isFinite(input.opacity) ? clamp(input.opacity, 0.2, 1) : DEFAULTS.opacity,
     volume: sanitizeVolume(input.volume),
+    sizeVariation: Number.isFinite(input.sizeVariation)
+      ? clamp(Math.round(input.sizeVariation / 10) * 10, 10, 50) : DEFAULTS.sizeVariation,
   };
   if (input.rect && ["x", "y", "width", "height"].every((key) => Number.isFinite(input.rect[key]))) {
     settings.rect = { ...input.rect };
@@ -52,8 +54,8 @@ export function fits(target, others, width, height) {
       Math.hypot(target.x - other.x, target.y - other.y) >= (target.diameter + other.diameter) / 2 + GAP);
 }
 
-export function createTarget(others, width, height, random = Math.random) {
-  const diameter = 32 + random() * 8;
+export function createTarget(others, width, height, sizeVariation = DEFAULTS.sizeVariation, random = Math.random) {
+  const diameter = TARGET_DIAMETER * (1 + (random() * 2 - 1) * sizeVariation / 100);
   const radius = diameter / 2;
   for (let attempt = 0; attempt < 120; attempt++) {
     const target = {
@@ -74,19 +76,27 @@ export function createTarget(others, width, height, random = Math.random) {
 }
 
 export function createScore() {
-  return { hits: 0, misses: 0, startedAt: null };
+  return { hits: 0, misses: 0, startedAt: null, pausedAt: null };
+}
+
+export function pauseScore(score, now) {
+  if (score.startedAt === null || score.pausedAt !== null) return score;
+  return { ...score, pausedAt: now };
 }
 
 export function recordShot(score, hit, now) {
   return {
     hits: score.hits + Number(hit),
     misses: score.misses + Number(!hit),
-    startedAt: score.startedAt ?? (hit ? now : null),
+    startedAt: score.startedAt === null ? (hit ? now : null)
+      : score.startedAt + (score.pausedAt === null ? 0 : now - score.pausedAt),
+    pausedAt: null,
   };
 }
 
 export function scoreMetrics(score, now) {
-  const elapsed = score.startedAt === null ? 0 : Math.max(0, (now - score.startedAt) / 1000);
+  const elapsed = score.startedAt === null ? 0
+    : Math.max(0, ((score.pausedAt ?? now) - score.startedAt) / 1000);
   const shots = score.hits + score.misses;
   return {
     elapsed,
