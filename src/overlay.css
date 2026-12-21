@@ -19,7 +19,7 @@
   overflow: hidden;
   border: 1px solid #728096;
   border-radius: 12px;
-  background: rgb(13 18 28 / var(--opacity, .88));
+  background: rgb(13 18 28 / var(--opacity, .9));
   box-shadow: 0 8px 36px #0006;
   color: #fff;
   font: 13px/1.35 system-ui, sans-serif;
@@ -109,26 +109,30 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   background: #121b29;
   cursor: default;
 }
-.settings label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.settings input[type="range"] { width: 110px; }
-.settings [data-volume-label], .settings [data-size-variation-label], .settings [data-count-label] {
-  min-width: 40px;
+.settings > label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px 80px;
+  align-items: center;
+  gap: 10px;
+}
+.settings input[type="range"] { width: 100%; margin: 0; }
+.settings output {
   text-align: right;
+  font-variant-numeric: tabular-nums;
 }
-.settings p { margin: 0; font-size: 12px; }
-.resize {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  z-index: 3;
-  width: 18px;
-  height: 18px;
+.window-sizes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
   border: 0;
-  border-radius: 4px 0 0;
-  background: linear-gradient(135deg, transparent 35%, #cbd5e1 38% 45%, transparent 48% 60%, #cbd5e1 63% 70%, transparent 73%);
-  cursor: nwse-resize;
-  touch-action: none;
 }
+.window-sizes legend { margin-bottom: 8px; padding: 0; }
+.window-sizes label { display: inline-flex; align-items: center; gap: 6px; }
+.window-sizes input { margin: 0; }
+.settings p { margin: 0; font-size: 12px; }
 .notice {
   position: absolute;
   inset: 8px;

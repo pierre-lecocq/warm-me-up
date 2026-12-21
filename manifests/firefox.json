@@ -3,8 +3,28 @@
   "name": "Warm Me Up",
   "version": "0.1.0",
   "description": "Warm up cursor speed while waiting for your next match.",
+  "author": "Pierre Lecocq <pierre.lecocq@gmail.com>",
+  "homepage_url": "https://github.com/pierre-lecocq/warm-me-up",
+  "incognito": "not_allowed",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "64": "icons/icon-64.png",
+    "96": "icons/icon-96.png",
+    "128": "icons/icon-128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+  },
   "permissions": ["activeTab", "scripting", "storage"],
-  "action": { "default_title": "Toggle Warm Me Up" },
+  "action": {
+    "default_title": "Toggle Warm Me Up",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
   "commands": {
     "_execute_action": {
       "suggested_key": { "default": "Alt+Shift+W" }
@@ -13,8 +33,8 @@
   "background": { "scripts": ["background.js"] },
   "browser_specific_settings": {
     "gecko": {
-      "id": "warm-me-up@example.org",
-      "strict_min_version": "140.0",
+      "id": "warm-me-up@pierre-lecocq.github.io",
+      "strict_min_version": "142.0",
       "data_collection_permissions": { "required": ["none"] }
     }
   }

@@ -36,26 +36,6 @@ test.beforeAll(async () => {
   // Headless tests cannot click browser chrome to grant activeTab.
   manifest.host_permissions = ["http://127.0.0.1/*"];
   await writeFile(manifestPath, JSON.stringify(manifest));
-  const audioPath = path.join(extensionPath, "audio.js");
-  const audioSource = await readFile(audioPath, "utf8");
-  await writeFile(audioPath, `
-    const soundPlays = [];
-    const nativePlay = HTMLMediaElement.prototype.play;
-    HTMLMediaElement.prototype.play = function (...args) {
-      const entry = { file: this.src.split("/").pop(), loop: this.loop, volume: this.volume, started: false };
-      soundPlays.push(entry);
-      const result = nativePlay.apply(this, args);
-      result.then(() => {
-        entry.started = true;
-        entry.duration = this.duration;
-      }, error => { entry.error = error.message; });
-      return result;
-    };
-    chrome.runtime.onMessage.addListener((message, _sender, reply) => {
-      if (message.type === "warm-test:audio-status") reply(soundPlays);
-    });
-    ${audioSource}
-  `);
   context = await chromium.launchPersistentContext("", {
     channel: "chromium",
     headless: true,
@@ -114,94 +94,10 @@ async function assertTargetsFit(page, count = 3) {
   expect(valid).toBe(true);
 }
 
-async function playedSounds() {
-  return worker.evaluate(async () => {
-    const contexts = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
-    if (contexts.length === 0) return [];
-    return chrome.runtime.sendMessage({ type: "warm-test:audio-status" });
-  });
-}
-
-test("reload plays once per opening, hits play only gunshots, and misses play only miss feedback", async () => {
-  const page = await activePage();
-  await open(page);
-  const startedCounts = async () => {
-    const sounds = (await playedSounds()).filter((sound) => sound.started);
-    return Object.fromEntries(["reload", "gunshot", "missed"].map((name) =>
-      [name, sounds.filter((sound) => sound.file === `${name}01.wav`).length]));
-  };
-  await expect.poll(startedCounts).toEqual({ reload: 1, gunshot: 0, missed: 0 });
-  await page.getByRole("button", { name: "Target 1", exact: true }).click();
-  await expect.poll(startedCounts).toEqual({ reload: 1, gunshot: 1, missed: 0 });
-  await page.locator(".play").click({ position: { x: 2, y: 2 }, clickCount: 3 });
-  await expect.poll(startedCounts).toEqual({ reload: 1, gunshot: 1, missed: 3 });
-  await page.getByRole("button", { name: "Target 1", exact: true }).click();
-  const expected = { reload: 1, gunshot: 2, missed: 3 };
-  await expect.poll(startedCounts).toEqual(expected);
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("button", { name: "Back to training" }).click();
-  await page.getByRole("button", { name: "Resize trainer with drag or arrow keys" }).focus();
-  await page.keyboard.press("ArrowLeft");
-  await page.getByRole("button", { name: "Accept match" }).click();
-  expect(await startedCounts()).toEqual(expected);
-  await toggle();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(await startedCounts()).toEqual(expected);
-  await toggle();
-  await expect.poll(startedCounts).toEqual({ ...expected, reload: 2 });
-  expect((await playedSounds()).every((sound) => sound.loop === false && sound.duration > 0)).toBe(true);
-  await expect(page.getByRole("alert")).toBeHidden();
-  await page.close();
-});
-
-test("volume controls all sounds from muted through full volume and persists on reopening", async () => {
-  const baseline = (await playedSounds()).length;
-  const page = await activePage();
-  await open(page);
-  const playback = async () => (await playedSounds()).slice(baseline)
-    .filter((sound) => sound.started).map(({ file, volume }) => ({ file, volume }));
-  const expected = [{ file: "reload01.wav", volume: 1 }];
-  await expect.poll(playback).toEqual(expected);
-
-  const setVolume = async (value, label) => {
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByLabel("Sound volume", { exact: true }).fill(String(value));
-    await expect(page.locator("[data-volume-label]")).toHaveText(label);
-    await page.getByRole("button", { name: "Back to training" }).click();
-  };
-  const shoot = async (volume) => {
-    await page.getByRole("button", { name: "Target 1", exact: true }).click();
-    await page.locator(".play").click({ position: { x: 2, y: 2 } });
-    expected.push({ file: "gunshot01.wav", volume }, { file: "missed01.wav", volume });
-    await expect.poll(playback).toEqual(expected);
-  };
-  const reopen = async (volume) => {
-    await toggle();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await toggle();
-    expected.push({ file: "reload01.wav", volume });
-    await expect.poll(playback).toEqual(expected);
-  };
-
-  await setVolume(25, "25%");
-  await shoot(0.25);
-  await setVolume(0, "Muted");
-  await shoot(0);
-  await reopen(0);
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(page.getByLabel("Sound volume", { exact: true })).toHaveValue("0");
-  await expect(page.locator("[data-volume-label]")).toHaveText("Muted");
-  await page.getByRole("button", { name: "Back to training" }).click();
-  await setVolume(100, "100%");
-  await shoot(1);
-  await reopen(1);
-  await page.close();
-});
-
 test("the start prompt replaces statistics until the first hit and returns after resets", async () => {
   const page = await activePage();
   await open(page);
-  const prompt = page.getByText("Click on a target to start waming up!", { exact: true });
+  const prompt = page.getByText("Click on a target to start warming up!", { exact: true });
   const stats = page.getByLabel("Session statistics");
   await expect(prompt).toBeVisible();
   await expect(stats).toBeHidden();
@@ -212,7 +108,7 @@ test("the start prompt replaces statistics until the first hit and returns after
   await expect(prompt).toBeHidden();
   await expect(stats).toBeVisible();
   await expect(page.locator('[data-stat="accuracy"]')).toHaveText("50%");
-  await page.getByRole("button", { name: "Resize trainer with drag or arrow keys" }).focus();
+  await page.locator(".header").focus();
   await page.keyboard.press("ArrowLeft");
   await expect(prompt).toBeVisible();
   await expect(stats).toBeHidden();
@@ -298,6 +194,112 @@ test("settings freeze session statistics until the next shooting-area click", as
   await page.close();
 });
 
+test("settings sliders align with values on the right at normal and minimum widths", async () => {
+  const page = await activePage();
+  await open(page);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const rows = await page.locator('.settings input[type="range"]').evaluateAll((inputs) =>
+      inputs.map((input) => {
+        const slider = input.getBoundingClientRect();
+        const output = input.nextElementSibling.getBoundingClientRect();
+        const row = input.closest("label").getBoundingClientRect();
+        return {
+          left: slider.left, right: slider.right,
+          outputLeft: output.left, outputRight: output.right, rowRight: row.right,
+          text: input.nextElementSibling.textContent,
+        };
+      }));
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row.left).toBeCloseTo(rows[0].left);
+      expect(row.right).toBeCloseTo(rows[0].right);
+      expect(row.outputLeft).toBeGreaterThan(row.right);
+      expect(row.outputRight).toBeCloseTo(rows[0].outputRight);
+      expect(row.outputRight).toBeLessThanOrEqual(row.rowRight);
+      expect(row.text).not.toBe("");
+    }
+    expect(await page.locator(".settings").evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  }
+  await page.close();
+});
+
+test("window size radios default to 800x600, apply exact presets, and persist across tabs", async () => {
+  const page = await activePage();
+  await page.setViewportSize({ width: 1600, height: 1200 });
+  await open(page);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const group = page.getByRole("group", { name: "Window size", exact: true });
+  await expect(group.getByRole("radio")).toHaveCount(4);
+  await expect(group.getByRole("radio", { name: "800x600", exact: true })).toBeChecked();
+  await expect(page.getByRole("slider", { name: "Window size", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCSS("width", "800px");
+  await expect(page.getByRole("dialog")).toHaveCSS("height", "600px");
+  await group.getByRole("radio", { name: "480x320", exact: true }).check();
+  for (const [index, [width, height]] of [[480, 320], [800, 600], [1024, 768], [1280, 960]].entries()) {
+    if (index > 0) {
+      await page.getByRole("button", { name: "Back to training" }).click();
+      await page.getByRole("button", { name: "Target 1", exact: true }).click();
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      await group.locator("input:checked").focus();
+      await page.keyboard.press("ArrowRight");
+    }
+    await expect(group.getByRole("radio", { name: `${width}x${height}`, exact: true })).toBeChecked();
+    await expect(group.locator("input:checked")).toHaveCount(1);
+    await expect(page.locator('[data-stat="hits"]')).toHaveText("0");
+    const box = await page.getByRole("dialog").boundingBox();
+    expect({ width: box.width, height: box.height }).toEqual({ width, height });
+    await assertTargetsFit(page);
+  }
+  await page.setViewportSize({ width: 400, height: 300 });
+  await expect.poll(() => page.getByRole("dialog").boundingBox())
+    .toEqual({ x: 0, y: 0, width: 1280, height: 960 });
+  await page.setViewportSize({ width: 1600, height: 1200 });
+  await page.getByRole("button", { name: "Close trainer" }).click();
+  await expect.poll(() => worker.evaluate(() => chrome.storage.local.get("windowSize")))
+    .toEqual({ windowSize: 4 });
+  const second = await activePage();
+  await second.setViewportSize({ width: 1600, height: 1200 });
+  await open(second);
+  const restored = await second.getByRole("dialog").boundingBox();
+  expect({ width: restored.width, height: restored.height }).toEqual({ width: 1280, height: 960 });
+  await second.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(second.getByRole("radio", { name: "1280x960", exact: true })).toBeChecked();
+  await second.close();
+  await page.close();
+});
+
+test("background opacity shows live percentages in ten-percent steps and persists", async () => {
+  await worker.evaluate(() => chrome.storage.local.set({ opacity: 0.88 }));
+  const page = await activePage();
+  await open(page);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const slider = page.getByRole("slider", { name: "Background opacity", exact: true });
+  const output = page.locator("[data-opacity-label]");
+  await expect(slider).toHaveValue("90");
+  await expect(output).toHaveText("90%");
+  await slider.focus();
+  await page.keyboard.press("Home");
+  await expect(slider).toHaveValue("20");
+  await expect(output).toHaveText("20%");
+  for (let percent = 30; percent <= 100; percent += 10) {
+    await page.keyboard.press("ArrowRight");
+    await expect(slider).toHaveValue(String(percent));
+    await expect(output).toHaveText(`${percent}%`);
+    await expect(slider).toHaveAttribute("aria-valuetext", `${percent}%`);
+    expect(await page.locator(".trainer").evaluate((node) =>
+      node.style.getPropertyValue("--opacity"))).toBe(String(percent / 100));
+  }
+  await toggle();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await toggle();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(slider).toHaveValue("100");
+  await expect(output).toHaveText("100%");
+  await page.close();
+});
+
 test("settings persist across tabs, reset scores, and do not count as shots", async () => {
   const page = await activePage();
   await open(page);
@@ -305,8 +307,7 @@ test("settings persist across tabs, reset scores, and do not count as shots", as
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByLabel("Spheres", { exact: true }).fill("5");
   await page.getByLabel("Sphere color", { exact: true }).fill("#ff3300");
-  await page.getByLabel("Background opacity").fill("55");
-  await page.getByLabel("Sound volume", { exact: true }).fill("35");
+  await page.getByLabel("Background opacity").fill("50");
   await expect(page.locator('[data-stat="hits"]')).toHaveText("0");
   await expect(page.locator('[data-stat="misses"]')).toHaveText("0");
   await page.getByRole("button", { name: "Back to training" }).click();
@@ -318,41 +319,34 @@ test("settings persist across tabs, reset scores, and do not count as shots", as
   await assertTargetsFit(second, 5);
   await second.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(second.getByLabel("Sphere color", { exact: true })).toHaveValue("#ff3300");
-  await expect(second.getByLabel("Background opacity")).toHaveValue("55");
-  await expect(second.getByLabel("Sound volume", { exact: true })).toHaveValue("35");
+  await expect(second.getByLabel("Background opacity")).toHaveValue("50");
   const appearance = await second.locator(".trainer").evaluate((node) => ({
     background: getComputedStyle(node).backgroundColor, opacity: getComputedStyle(node).opacity,
   }));
-  expect(appearance.background).toBe("rgba(13, 18, 28, 0.55)");
+  expect(appearance.background).toBe("rgba(13, 18, 28, 0.5)");
   expect(appearance.opacity).toBe("1");
   await second.close();
   await page.close();
 });
 
 test("Restart relaunches the session while preserving preferences and geometry", async () => {
-  const baseline = (await playedSounds()).length;
   const page = await activePage();
   await open(page);
-  const reloads = async () => (await playedSounds()).slice(baseline)
-    .filter((sound) => sound.started && sound.file === "reload01.wav").length;
-  await expect.poll(reloads).toBe(1);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByLabel("Spheres", { exact: true }).fill("5");
   await page.getByLabel("Sphere color", { exact: true }).fill("#ff3300");
-  await page.getByLabel("Background opacity").fill("55");
-  await page.getByLabel("Sound volume", { exact: true }).fill("25");
+  await page.getByLabel("Background opacity").fill("50");
+  await page.getByRole("radio", { name: "800x600", exact: true }).check();
   await page.getByRole("button", { name: "Back to training" }).click();
   await page.locator(".header").focus();
   await page.keyboard.press("ArrowLeft");
-  await page.getByRole("button", { name: "Resize trainer with drag or arrow keys" }).focus();
-  await page.keyboard.press("ArrowRight");
   const geometry = await page.getByRole("dialog").boundingBox();
   const oldTarget = await page.getByRole("button", { name: "Target 1", exact: true }).elementHandle();
   await page.getByRole("button", { name: "Target 1", exact: true }).click();
   await page.locator(".play").click({ position: { x: 2, y: 2 } });
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Restart", exact: true }).click();
-  await expect(page.getByText("Click on a target to start waming up!", { exact: true })).toBeVisible();
+  await expect(page.getByText("Click on a target to start warming up!", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Session statistics")).toBeHidden();
   await expect(page.getByLabel("Spheres", { exact: true })).toBeHidden();
   await expect(page.locator('[data-stat="hits"]')).toHaveText("0");
@@ -364,15 +358,15 @@ test("Restart relaunches the session while preserving preferences and geometry",
   await oldTarget.dispose();
   expect(await page.getByRole("dialog").boundingBox()).toEqual(geometry);
   await assertTargetsFit(page, 5);
-  await expect.poll(reloads).toBe(2);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByLabel("Spheres", { exact: true })).toHaveValue("5");
   await expect(page.getByLabel("Sphere color", { exact: true })).toHaveValue("#ff3300");
-  await expect(page.getByLabel("Background opacity")).toHaveValue("55");
-  await expect(page.getByLabel("Sound volume", { exact: true })).toHaveValue("25");
+  await expect(page.getByLabel("Background opacity")).toHaveValue("50");
+  await expect(page.getByRole("radio", { name: "800x600", exact: true })).toBeChecked();
   await page.getByRole("button", { name: "Back to training" }).click();
   await page.setViewportSize({ width: 320, height: 400 });
-  await expect.poll(async () => (await page.getByRole("dialog").boundingBox()).width).toBe(320);
+  await expect.poll(async () => (await page.getByRole("dialog").boundingBox()).width).toBe(800);
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("button", { name: "Target 1", exact: true }).click();
   const restart = await page.getByRole("button", { name: "Restart", exact: true }).boundingBox();
   const dialog = await page.getByRole("dialog").boundingBox();
@@ -492,12 +486,12 @@ test("target size variation has ten-percent steps, updates targets, and persists
 
 test("Reset to defaults clears saved preferences and geometry without re-saving geometry on close", async () => {
   await worker.evaluate(() => chrome.storage.local.set({
-    count: 5, color: "#ff3300", opacity: 0.4, volume: 0, sizeVariation: 50,
+    count: 5, color: "#ff3300", opacity: 0.4, sizeVariation: 50, windowSize: 1,
     rect: { x: 100, y: 80, width: 480, height: 350 },
   }));
   const page = await activePage();
   await open(page);
-  expect(await page.getByRole("dialog").boundingBox()).toEqual({ x: 100, y: 80, width: 480, height: 350 });
+  expect(await page.getByRole("dialog").boundingBox()).toEqual({ x: 100, y: 80, width: 480, height: 320 });
   await page.getByRole("button", { name: "Target 1", exact: true }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByLabel("Spheres", { exact: true }).fill("2");
@@ -505,14 +499,16 @@ test("Reset to defaults clears saved preferences and geometry without re-saving 
   await page.getByRole("button", { name: "Reset to defaults", exact: true }).click();
   await expect(page.getByLabel("Spheres", { exact: true })).toHaveValue("3");
   await expect(page.getByLabel("Sphere color", { exact: true })).toHaveValue("#2684ff");
-  await expect(page.getByLabel("Background opacity")).toHaveValue("88");
-  await expect(page.getByLabel("Sound volume", { exact: true })).toHaveValue("100");
+  await expect(page.getByLabel("Background opacity")).toHaveValue("90");
+  await expect(page.locator("[data-opacity-label]")).toHaveText("90%");
   await expect(page.getByRole("slider", { name: "Target size variation", exact: true })).toHaveValue("10");
   await expect(page.locator("[data-size-variation-label]")).toHaveText("10%");
+  await expect(page.getByRole("radio", { name: "800x600", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "480x320", exact: true })).not.toBeChecked();
   await expect(page.getByLabel("Spheres", { exact: true })).toBeVisible();
-  await expect(page.getByText("Click on a target to start waming up!", { exact: true })).toBeVisible();
+  await expect(page.getByText("Click on a target to start warming up!", { exact: true })).toBeVisible();
   await expect(page.locator('[data-stat="hits"]')).toHaveText("0");
-  expect(await page.getByRole("dialog").boundingBox()).toEqual({ x: 624, y: 16, width: 640, height: 400 });
+  expect(await page.getByRole("dialog").boundingBox()).toEqual({ x: 464, y: 16, width: 800, height: 600 });
   await expect.poll(() => worker.evaluate(() => chrome.storage.local.get(null))).toEqual({});
   await page.getByRole("button", { name: "Close trainer" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -520,15 +516,15 @@ test("Reset to defaults clears saved preferences and geometry without re-saving 
   await page.setViewportSize({ width: 1600, height: 1000 });
   await toggle();
   await expect(page.getByRole("dialog")).toBeVisible();
-  expect(await page.getByRole("dialog").boundingBox()).toEqual({ x: 784, y: 16, width: 800, height: 500 });
+  expect(await page.getByRole("dialog").boundingBox()).toEqual({ x: 784, y: 16, width: 800, height: 600 });
   await assertTargetsFit(page, 3);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByLabel("Spheres", { exact: true })).toHaveValue("3");
-  await expect(page.getByLabel("Sound volume", { exact: true })).toHaveValue("100");
   await page.close();
 });
 
-test("dragging and resizing reset scores and restore clamped geometry on reopening", async () => {
+test("dragging resets scores and restores position without changing the preset dimensions", async () => {
+  await worker.evaluate(() => chrome.storage.local.set({ windowSize: 1 }));
   const page = await activePage();
   await open(page);
   await page.getByRole("button", { name: "Target 1", exact: true }).click();
@@ -538,19 +534,11 @@ test("dragging and resizing reset scores and restore clamped geometry on reopeni
   await page.mouse.move(header.x - 60, header.y + 80);
   await page.mouse.up();
   await expect(page.locator('[data-stat="hits"]')).toHaveText("0");
-  const handle = page.getByRole("button", { name: "Resize trainer with drag or arrow keys" });
-  const beforeResize = await page.getByRole("dialog").boundingBox();
+  await expect(page.getByRole("button", { name: "Resize trainer with drag or arrow keys" })).toHaveCount(0);
   await page.getByRole("button", { name: "Target 1", exact: true }).click();
-  const corner = await handle.boundingBox();
-  await page.mouse.move(corner.x + 9, corner.y + 9);
-  await page.mouse.down();
-  await page.mouse.move(corner.x - 51, corner.y - 11);
-  await page.mouse.up();
-  await expect(page.locator('[data-stat="hits"]')).toHaveText("0");
-  expect((await page.getByRole("dialog").boundingBox()).width).toBe(beforeResize.width - 60);
-  await assertTargetsFit(page);
-  await handle.focus();
+  await page.locator(".header").focus();
   await page.keyboard.press("ArrowLeft");
+  await expect(page.locator('[data-stat="hits"]')).toHaveText("0");
   const saved = await page.getByRole("dialog").boundingBox();
   await toggle();
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -564,11 +552,14 @@ test("dragging and resizing reset scores and restore clamped geometry on reopeni
   }).toBeLessThanOrEqual(350);
   await assertTargetsFit(page);
   const clamped = await page.getByRole("dialog").boundingBox();
-  expect(clamped.x).toBeGreaterThanOrEqual(0);
+  expect(clamped.x).toBe(0);
+  expect(clamped.width).toBe(480);
+  expect(clamped.height).toBe(320);
   expect(clamped.y + clamped.height).toBeLessThanOrEqual(350);
   await page.setViewportSize({ width: 250, height: 200 });
-  await expect(page.getByRole("status")).toContainText("too small");
-  await expect(page.locator(".sphere")).toHaveCount(0);
+  await expect.poll(() => page.getByRole("dialog").boundingBox())
+    .toEqual({ x: 0, y: 0, width: 480, height: 320 });
+  await assertTargetsFit(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await assertTargetsFit(page);
   await page.close();
@@ -621,8 +612,8 @@ test("strict website CSP and Trusted Types do not prevent the isolated trainer f
   await expect(page.getByRole("dialog")).toBeVisible();
   await assertTargetsFit(page);
   const geometry = await page.getByRole("dialog").boundingBox();
-  expect(geometry.width).toBe(640);
-  expect(geometry.height).toBe(400);
+  expect(geometry.width).toBe(800);
+  expect(geometry.height).toBe(600);
   await page.getByRole("button", { name: "Target 1", exact: true }).click();
   await expect(page.locator('[data-stat="hits"]')).toHaveText("1");
   expect(errors).toEqual([]);

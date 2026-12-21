@@ -6,6 +6,8 @@ node_modules/
 /artifacts/
 *.crx
 *.xpi
+*.zip
+/web-ext-artifacts/
 
 # Test output and local caches
 /playwright-report/
@@ -15,6 +17,10 @@ node_modules/
 /playwright/.auth/
 .eslintcache
 .cache/
+/.web-ext/
+/.mozilla/
+/.chrome-profile/
+/.firefox-profile/
 
 # Logs
 *.log
@@ -28,6 +34,12 @@ node_modules/
 !.env.*.template
 *.pem
 *.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+.web-ext-config.*
+web-ext-config.local.*
 
 # OS and editor temporary files
 .DS_Store

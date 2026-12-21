@@ -1,7 +1,8 @@
-import { SOUND_REQUEST, createSoundService, registerSoundMessages } from "./sound.js";
-
 const api = globalThis.browser ?? globalThis.chrome;
-registerSoundMessages(api, SOUND_REQUEST, createSoundService(api));
+
+api.runtime.onInstalled.addListener(() => api.storage.local.remove("volume").catch((error) => {
+  console.error("Warm Me Up could not remove an obsolete preference:", error);
+}));
 
 api.action.onClicked.addListener((tab) => toggle(tab).catch((error) => {
   console.error("Warm Me Up could not update its toolbar status:", error);

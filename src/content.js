@@ -1,7 +1,6 @@
 import styles from "./overlay.css";
-import { SOUND_REQUEST } from "./sound.js";
 import {
-  DEFAULTS, sanitizeSettings, fitRect, minimumSize, createTarget,
+  DEFAULTS, WINDOW_SIZES, sanitizeSettings, fitRect, createTarget,
   createScore, pauseScore, recordShot, scoreMetrics,
 } from "./model.js";
 
@@ -13,7 +12,6 @@ class Trainer {
     this.host = document.createElement("warm-me-up");
     this.shadow = this.host.attachShadow({ mode: "open" });
     this.shadow.innerHTML = `
-      <style>${styles}</style>
       <section class="trainer" role="dialog" aria-label="Warm Me Up cursor trainer">
         <header class="header" tabindex="0" aria-label="Move trainer with arrow keys">
           <span class="title">Warm Me Up</span>
@@ -22,7 +20,7 @@ class Trainer {
         </header>
         <div class="session-bar">
           <div class="session-info">
-            <div class="start-prompt">Click on a target to start waming up!</div>
+            <div class="start-prompt">Click on a target to start warming up!</div>
             <div class="pause-prompt" role="status" hidden>Paused. Click on the shooting area to resume</div>
             <div class="stats" aria-label="Session statistics" hidden>
               <span>Hits <b data-stat="hits">0</b></span>
@@ -37,19 +35,33 @@ class Trainer {
         <div class="play" aria-label="Target play area">
           <div class="notice" role="status" hidden></div>
           <div class="settings" hidden>
+            <fieldset class="window-sizes">
+              <legend>Window size</legend>
+            </fieldset>
             <label>Spheres <input name="count" type="range" min="1" max="10" step="1" aria-label="Spheres"><output data-count-label>3</output></label>
             <label>Target size variation <input name="sizeVariation" type="range" min="10" max="50" step="10" aria-label="Target size variation"><output data-size-variation-label>10%</output></label>
             <label>Sphere color <input name="color" type="color"></label>
-            <label>Background opacity <input name="opacity" type="range" min="20" max="100" step="1"></label>
-            <label>Sound volume <input name="volume" type="range" min="0" max="100" step="1" aria-label="Sound volume"><output data-volume-label>100%</output></label>
+            <label>Background opacity <input name="opacity" type="range" min="20" max="100" step="10" aria-label="Background opacity"><output data-opacity-label>90%</output></label>
             <p>Changes reset the score. Escape closes the trainer. Configure the activation shortcut in your browser's extension settings.</p>
             <button type="button" class="control" data-action="defaults">Reset to defaults</button>
             <button type="button" class="control" data-action="done">Back to training</button>
           </div>
         </div>
-        <button type="button" class="resize" aria-label="Resize trainer with drag or arrow keys"></button>
         <div class="error" role="alert" hidden></div>
       </section>`;
+    const style = document.createElement("style");
+    style.textContent = styles;
+    this.shadow.prepend(style);
+    const sizes = this.shadow.querySelector(".window-sizes");
+    for (const [index, { width, height }] of WINDOW_SIZES.entries()) {
+      const label = document.createElement("label");
+      const input = document.createElement("input");
+      input.name = "windowSize";
+      input.type = "radio";
+      input.value = index + 1;
+      label.append(input, `${width}x${height}`);
+      sizes.append(label);
+    }
     this.panel = this.shadow.querySelector(".trainer");
     this.play = this.shadow.querySelector(".play");
     this.preferences = this.shadow.querySelector(".settings");
@@ -73,7 +85,7 @@ class Trainer {
     };
     this.onPageHide = () => this.close();
     this.onViewportResize = () => {
-      this.rect = fitRect(this.rect, this.viewport());
+      this.rect = fitRect(this.rect, this.viewport(), this.settings.windowSize);
       this.renderRect();
       this.reset();
       this.save();
@@ -138,7 +150,7 @@ class Trainer {
       storageError = "Saved preferences could not be loaded. Defaults are being used.";
       this.settings = sanitizeSettings();
     }
-    this.rect = fitRect(this.settings.rect, this.viewport());
+    this.rect = fitRect(this.settings.rect, this.viewport(), this.settings.windowSize);
     this.previousFocus = document.activeElement;
     this.preferences.hidden = true;
     this.shadow.querySelector('[data-action="settings"]').setAttribute("aria-expanded", "false");
@@ -153,7 +165,6 @@ class Trainer {
     this.interval = window.setInterval(() => this.renderScore(), 100);
     this.shadow.querySelector('[data-action="settings"]').focus({ preventScroll: true });
     if (storageError) this.showError(storageError);
-    this.playSound("reload");
   }
 
   close() {
@@ -193,7 +204,6 @@ class Trainer {
       if (!this.preferences.hidden || !this.notice.hidden || event.button !== 0 || this.gesture) return;
       const button = event.target.closest(".sphere");
       const index = this.targets.findIndex((target) => target.button === button);
-      this.playSound(index === -1 ? "missed" : "gunshot");
       this.score = recordShot(this.score, index !== -1, performance.now());
       if (index !== -1) {
         try {
@@ -212,7 +222,12 @@ class Trainer {
     });
     this.preferences.addEventListener("input", (event) => {
       const input = event.target;
-      if (input.name === "count") {
+      if (input.name === "windowSize") {
+        this.settings.windowSize = Number(input.value);
+        this.rect = fitRect(this.rect, this.viewport(), this.settings.windowSize);
+        this.renderRect();
+        this.renderWindowSize();
+      } else if (input.name === "count") {
         if (!input.validity.valid || input.value === "") return;
         this.settings.count = Number(input.value);
         this.renderCount();
@@ -220,62 +235,61 @@ class Trainer {
         this.settings.color = input.value;
       } else if (input.name === "opacity") {
         this.settings.opacity = Number(input.value) / 100;
-      } else if (input.name === "volume") {
-        this.settings.volume = Number(input.value) / 100;
-        this.renderVolume();
+        this.renderOpacity();
       } else if (input.name === "sizeVariation") {
         this.settings.sizeVariation = Number(input.value);
         this.renderSizeVariation();
       } else return;
       this.renderColors();
       this.reset();
-      this.save({ [input.name]: this.settings[input.name] });
+      this.save({
+        [input.name]: this.settings[input.name],
+        ...(input.name === "windowSize" ? { rect: { ...this.rect } } : {}),
+      });
     });
     this.preferences.addEventListener("change", () => this.renderSettings());
-    for (const [selector, mode] of [[".header", "move"], [".resize", "resize"]]) {
-      const handle = this.shadow.querySelector(selector);
-      handle.addEventListener("pointerdown", (event) => {
-        if (event.button !== 0 || event.target.closest(".control") || this.gesture) return;
-        event.preventDefault();
-        this.gesture = {
-          mode, handle, pointerId: event.pointerId,
-          x: event.clientX, y: event.clientY, rect: { ...this.rect }, changed: false,
-        };
-        this.panel.dataset.interacting = "";
-        handle.setPointerCapture(event.pointerId);
-      });
-      handle.addEventListener("pointermove", (event) => {
-        if (!this.gesture || this.gesture.pointerId !== event.pointerId) return;
-        const { rect, x, y } = this.gesture;
-        const dx = event.clientX - x;
-        const dy = event.clientY - y;
-        const next = fitRect(mode === "move"
-          ? { ...rect, x: rect.x + dx, y: rect.y + dy }
-          : { ...rect, width: rect.width + dx, height: rect.height + dy }, this.viewport());
-        if (Object.keys(next).every((key) => next[key] === this.rect[key])) return;
-        this.gesture.changed = true;
-        this.rect = next;
-        this.renderRect();
-        this.score = createScore();
-        this.renderScore();
-      });
-      for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
-        handle.addEventListener(type, () => this.finishGesture());
-      }
-      handle.addEventListener("keydown", (event) => {
-        if (event.target !== handle || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
-        event.preventDefault();
-        const step = event.shiftKey ? 32 : 8;
-        const dx = event.key === "ArrowRight" ? step : event.key === "ArrowLeft" ? -step : 0;
-        const dy = event.key === "ArrowDown" ? step : event.key === "ArrowUp" ? -step : 0;
-        this.rect = fitRect(mode === "move"
-          ? { ...this.rect, x: this.rect.x + dx, y: this.rect.y + dy }
-          : { ...this.rect, width: this.rect.width + dx, height: this.rect.height + dy }, this.viewport());
-        this.renderRect();
-        this.reset();
-        this.save();
-      });
+    const handle = this.shadow.querySelector(".header");
+    handle.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || event.target.closest(".control") || this.gesture) return;
+      event.preventDefault();
+      this.gesture = {
+        handle, pointerId: event.pointerId,
+        x: event.clientX, y: event.clientY, rect: { ...this.rect }, changed: false,
+      };
+      this.panel.dataset.interacting = "";
+      handle.setPointerCapture(event.pointerId);
+    });
+    handle.addEventListener("pointermove", (event) => {
+      if (!this.gesture || this.gesture.pointerId !== event.pointerId) return;
+      const { rect, x, y } = this.gesture;
+      const dx = event.clientX - x;
+      const dy = event.clientY - y;
+      const next = fitRect(
+        { ...rect, x: rect.x + dx, y: rect.y + dy }, this.viewport(), this.settings.windowSize,
+      );
+      if (Object.keys(next).every((key) => next[key] === this.rect[key])) return;
+      this.gesture.changed = true;
+      this.rect = next;
+      this.renderRect();
+      this.score = createScore();
+      this.renderScore();
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      handle.addEventListener(type, () => this.finishGesture());
     }
+    handle.addEventListener("keydown", (event) => {
+      if (event.target !== handle || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+      event.preventDefault();
+      const step = event.shiftKey ? 32 : 8;
+      const dx = event.key === "ArrowRight" ? step : event.key === "ArrowLeft" ? -step : 0;
+      const dy = event.key === "ArrowDown" ? step : event.key === "ArrowUp" ? -step : 0;
+      this.rect = fitRect(
+        { ...this.rect, x: this.rect.x + dx, y: this.rect.y + dy }, this.viewport(), this.settings.windowSize,
+      );
+      this.renderRect();
+      this.reset();
+      this.save();
+    });
   }
 
   finishGesture() {
@@ -303,10 +317,10 @@ class Trainer {
   }
 
   renderSettings() {
+    this.renderWindowSize();
     this.renderCount();
     this.shadow.querySelector('[name="color"]').value = this.settings.color;
-    this.shadow.querySelector('[name="opacity"]').value = this.settings.opacity * 100;
-    this.renderVolume();
+    this.renderOpacity();
     this.renderSizeVariation();
     this.renderColors();
   }
@@ -314,6 +328,21 @@ class Trainer {
   renderCount() {
     this.shadow.querySelector('[name="count"]').value = this.settings.count;
     this.shadow.querySelector("[data-count-label]").textContent = this.settings.count;
+  }
+
+  renderWindowSize() {
+    for (const input of this.shadow.querySelectorAll('[name="windowSize"]')) {
+      input.checked = Number(input.value) === this.settings.windowSize;
+    }
+  }
+
+  renderOpacity() {
+    const percent = Math.round(this.settings.opacity * 100);
+    const label = `${percent}%`;
+    const input = this.shadow.querySelector('[name="opacity"]');
+    input.value = percent;
+    input.setAttribute("aria-valuetext", label);
+    this.shadow.querySelector("[data-opacity-label]").textContent = label;
   }
 
   renderSizeVariation() {
@@ -324,26 +353,12 @@ class Trainer {
     this.shadow.querySelector("[data-size-variation-label]").textContent = label;
   }
 
-  renderVolume() {
-    const percent = Math.round(this.settings.volume * 100);
-    const label = percent === 0 ? "Muted" : `${percent}%`;
-    const input = this.shadow.querySelector('[name="volume"]');
-    input.value = percent;
-    input.setAttribute("aria-valuetext", label);
-    this.shadow.querySelector("[data-volume-label]").textContent = label;
-  }
-
   reset() {
     this.score = createScore();
     this.renderScore();
     for (const button of this.play.querySelectorAll(".sphere")) button.remove();
     this.targets = [];
-    const minimum = minimumSize(this.viewport());
-    this.notice.hidden = this.rect.width >= minimum.width && this.rect.height >= minimum.height;
-    if (!this.notice.hidden) {
-      this.notice.textContent = "The browser window is too small. Enlarge it to start training.";
-      return;
-    }
+    this.notice.hidden = true;
     try {
       for (let index = 0; index < this.settings.count; index++) {
         const target = createTarget(
@@ -390,16 +405,6 @@ class Trainer {
     this.stats.time.textContent = `${metrics.elapsed.toFixed(1)}s`;
     this.stats.speed.textContent = metrics.speed.toFixed(2);
     this.stats.accuracy.textContent = metrics.accuracy === null ? "--" : `${metrics.accuracy.toFixed(0)}%`;
-  }
-
-  async playSound(sound) {
-    try {
-      const response = await api.runtime.sendMessage({ type: SOUND_REQUEST, sound });
-      if (!response?.ok) throw new Error(response?.error ?? "The sound service did not respond.");
-    } catch (error) {
-      console.error("Warm Me Up could not play a sound:", error);
-      this.showError("Sound playback failed. Check the browser's audio settings.");
-    }
   }
 
   save(changes = { rect: { ...this.rect } }) {

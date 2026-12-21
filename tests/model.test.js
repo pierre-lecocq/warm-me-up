@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULTS, GAP, sanitizeSettings, fitRect, minimumSize, createTarget,
+  DEFAULTS, GAP, sanitizeSettings, fitRect, createTarget,
   fits, createScore, pauseScore, recordShot, scoreMetrics,
 } from "../src/model.js";
 
@@ -21,9 +21,12 @@ test("preferences reject malformed persisted values and constrain supported sett
   }), { ...DEFAULTS, color: "#aAbBcC" });
 });
 
-test("volume preserves mute and intermediate values and constrains invalid saved values", () => {
-  for (const [input, expected] of [[0, 0], [0.35, 0.35], [1, 1], [-1, 0], [2, 1], [NaN, 1], ["0", 1]]) {
-    assert.equal(sanitizeSettings({ volume: input }).volume, expected);
+test("opacity rounds legacy preferences to supported ten-percent steps", () => {
+  for (const [input, expected] of [
+    [0.2, 0.2], [0.88, 0.9], [0.55, 0.6], [0.34, 0.3],
+    [1, 1], [-1, 0.2], [2, 1], [NaN, 0.9], ["0.5", 0.9],
+  ]) {
+    assert.equal(sanitizeSettings({ opacity: input }).opacity, expected);
   }
 });
 
@@ -36,10 +39,9 @@ test("sphere counts accept every integer from one to ten and constrain saved val
   }
 });
 
-test("initial geometry occupies a quarter of a normal viewport area", () => {
+test("initial geometry defaults to 800x600", () => {
   const rect = fitRect(undefined, { width: 1280, height: 800 });
-  assert.equal(rect.width, 640);
-  assert.equal(rect.height, 400);
+  assert.deepEqual(rect, { x: 464, y: 16, width: 800, height: 600 });
 });
 
 test("size variation sanitizes saved values to supported ten-percent steps", () => {
@@ -67,15 +69,24 @@ test("target diameters vary symmetrically around 40px at every slider step", () 
   }
 });
 
-test("restored and resized geometry stays inside the viewport and respects minimum size", () => {
+test("window size preferences constrain invalid saved values", () => {
+  for (const [windowSize, expected] of [[0, 1], [5, 4], [2.5, 2], ["2", 2], [NaN, 2]]) {
+    assert.equal(sanitizeSettings({ windowSize }).windowSize, expected);
+  }
+});
+
+test("window presets keep exact dimensions while clamping only the position", () => {
   const viewport = { width: 1200, height: 800 };
-  assert.deepEqual(
-    fitRect({ x: 2000, y: -100, width: 12, height: 2000 }, viewport),
-    { x: 880, y: 0, width: 320, height: 800 },
-  );
-  const tiny = { width: 200, height: 180 };
-  assert.deepEqual(fitRect(undefined, tiny), { x: 0, y: 0, width: 200, height: 180 });
-  assert.deepEqual(minimumSize({ width: 2000, height: 1600 }), { width: 500, height: 400 });
+  for (const [index, [width, height]] of [[480, 320], [800, 600], [1024, 768], [1280, 960]].entries()) {
+    const windowSize = index + 1;
+    assert.equal(sanitizeSettings({ windowSize }).windowSize, windowSize);
+    assert.deepEqual(
+      fitRect({ x: 2000, y: -100, width: 12, height: 2000 }, viewport, windowSize),
+      { x: Math.max(0, viewport.width - width), y: 0, width, height },
+    );
+    assert.deepEqual(fitRect(undefined, { width: 200, height: 180 }, windowSize),
+      { x: 0, y: 0, width, height });
+  }
 });
 
 test("five targets stay separated from each other and edges through repeated replacements", () => {

@@ -1,13 +1,15 @@
-export const DEFAULTS = Object.freeze({ count: 3, color: "#2684ff", opacity: 0.88, volume: 1, sizeVariation: 10 });
+export const DEFAULTS = Object.freeze({ count: 3, color: "#2684ff", opacity: 0.9, sizeVariation: 10, windowSize: 2 });
+export const WINDOW_SIZES = Object.freeze([
+  Object.freeze({ width: 480, height: 320 }),
+  Object.freeze({ width: 800, height: 600 }),
+  Object.freeze({ width: 1024, height: 768 }),
+  Object.freeze({ width: 1280, height: 960 }),
+]);
 export const TARGET_DIAMETER = 40;
 export const GAP = 12;
 
 export function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
-}
-
-export function sanitizeVolume(value) {
-  return Number.isFinite(value) ? clamp(value, 0, 1) : DEFAULTS.volume;
 }
 
 export function sanitizeSettings(value) {
@@ -16,10 +18,12 @@ export function sanitizeSettings(value) {
     count: Number.isInteger(input.count) ? clamp(input.count, 1, 10) : DEFAULTS.count,
     color: typeof input.color === "string" && /^#[0-9a-f]{6}$/i.test(input.color)
       ? input.color : DEFAULTS.color,
-    opacity: Number.isFinite(input.opacity) ? clamp(input.opacity, 0.2, 1) : DEFAULTS.opacity,
-    volume: sanitizeVolume(input.volume),
+    opacity: Number.isFinite(input.opacity)
+      ? clamp(Math.round(input.opacity * 10) / 10, 0.2, 1) : DEFAULTS.opacity,
     sizeVariation: Number.isFinite(input.sizeVariation)
       ? clamp(Math.round(input.sizeVariation / 10) * 10, 10, 50) : DEFAULTS.sizeVariation,
+    windowSize: Number.isInteger(input.windowSize)
+      ? clamp(input.windowSize, 1, WINDOW_SIZES.length) : DEFAULTS.windowSize,
   };
   if (input.rect && ["x", "y", "width", "height"].every((key) => Number.isFinite(input.rect[key]))) {
     settings.rect = { ...input.rect };
@@ -27,22 +31,13 @@ export function sanitizeSettings(value) {
   return settings;
 }
 
-export function minimumSize(viewport) {
-  return {
-    width: Math.max(320, viewport.width / 4),
-    height: Math.max(320, viewport.height / 4),
-  };
-}
-
-export function fitRect(rect, viewport) {
-  const min = minimumSize(viewport);
-  const width = clamp(rect?.width ?? viewport.width / 2, Math.min(min.width, viewport.width), viewport.width);
-  const height = clamp(rect?.height ?? viewport.height / 2, Math.min(min.height, viewport.height), viewport.height);
+export function fitRect(rect, viewport, windowSize = DEFAULTS.windowSize) {
+  const { width, height } = WINDOW_SIZES[windowSize - 1];
   return {
     width,
     height,
-    x: clamp(rect?.x ?? viewport.width - width - 16, 0, viewport.width - width),
-    y: clamp(rect?.y ?? 16, 0, viewport.height - height),
+    x: clamp(rect?.x ?? viewport.width - width - 16, 0, Math.max(0, viewport.width - width)),
+    y: clamp(rect?.y ?? 16, 0, Math.max(0, viewport.height - height)),
   };
 }
 
