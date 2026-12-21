@@ -1,5 +1,17 @@
 # Warm Me Up
 
+> [!NOTE]
+> **Open or close the trainer in Chrome or Firefox with a regular website tab focused:**
+>
+> - **macOS:** `Option (Alt) + Shift + W`
+> - **Windows:** `Alt + Shift + W`
+> - **Linux:** `Alt + Shift + W`
+>
+> If the shortcut is unassigned or conflicts with another shortcut, use the
+> extension's toolbar button. Customize it in Chrome at
+> `chrome://extensions/shortcuts`, or in Firefox at `about:addons` under the
+> gear menu's **Manage Extension Shortcuts**.
+
 A lightweight Chrome and Firefox extension for warming up cursor pointing and
 movement speed while waiting for a match on Faceit or another matchmaking site.
 Stay on the matchmaking page instead of switching to a separate aim trainer.
